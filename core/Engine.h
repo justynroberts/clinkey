@@ -161,7 +161,7 @@ private:
     };
 
     void forget() {
-        total = {}; heardNow = 0; anchored = false; wasPlaying = false; quiet = 0; heard.store(0); loud.store(false);
+        total = {}; heardNow = 0; anchored = false; wasPlaying = false; quiet = 0; group = -1; heard.store(0); loud.store(false);
         for (auto& v : score) v.store(0); for (auto& v : live) v.store(0);
         measured.fetch_add(1);
     }

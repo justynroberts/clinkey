@@ -103,15 +103,17 @@ int main() {
         for (float v : e.scores()) sane = sane && std::isfinite(v) && std::abs(v) <= 1.001f; for (int n = 0; n < kNotes; ++n) sane = sane && e.note(n) >= 0 && e.note(n) <= 1; }
       check(sane, "random input, settings and falling sample rates stay sane", 0); }
 
-    // The limit for an ordinary setting is 10% of one core at 48 kHz. Best of three, as other work slows a run. The worst single block matters too:
-    // the measuring happens in bursts, eight times a second.
+    // The limit for an ordinary setting is 10% of one core at 48 kHz. Best of three, as other work slows a run. The busiest blocks matter too:
+    // the measuring happens in bursts, eight times a second. One block in a thousand is left out, because on a busy machine the system
+    // sometimes stops the test for a moment, which says nothing about the engine.
     double best = 1e9, burst = 0; const auto s = song::make(0);
-    for (int k = 0; k < 3; ++k) { Engine e; const auto t0 = std::chrono::steady_clock::now(); double worst = 0;
+    for (int k = 0; k < 3; ++k) { Engine e; const auto t0 = std::chrono::steady_clock::now(); std::vector<double> took;
       for (size_t done = 0; done + 64 <= s.size(); done += 64) { const auto b0 = std::chrono::steady_clock::now(); e.process(s.data() + done, s.data() + done, 64, {});
-        worst = std::max(worst, std::chrono::duration<double>(std::chrono::steady_clock::now() - b0).count()); }
+        took.push_back(std::chrono::duration<double>(std::chrono::steady_clock::now() - b0).count()); }
       const double used = std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count() / 16 * 100;
-      if (used < best) { best = used; burst = worst / (64.0 / 48000) * 100; } }
+      const auto nth = took.begin() + (long) (took.size() * 999 / 1000); std::nth_element(took.begin(), nth, took.end());
+      if (used < best) { best = used; burst = *nth / (64.0 / 48000) * 100; } }
     check(best < 10, "it uses under 10% of one core", best);
-    check(burst < 50, "and its busiest 64-sample block takes under half the time it has", burst);
+    check(burst < 25, "and its busiest 64-sample blocks take under a quarter of the time they have", burst);
     std::printf("%d checks, %d failed\n", checks, failures); return failures != 0;
 }
