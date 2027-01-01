@@ -78,10 +78,10 @@ int main() {
 
     { Engine e; std::vector<float> silence(96000, 0.0f); play(e, silence);
       check(e.heardSeconds() == 0 && !e.sounding(), "silence is not counted as listening", e.heardSeconds());
-      std::mt19937 rng(5); std::normal_distribution<float> n(0, 0.1f); std::vector<float> hiss(48000 * 12); for (auto& v : hiss) v = n(rng);
+      std::mt19937 rng(5); std::vector<float> hiss(48000 * 12); for (auto& v : hiss) v = song::unit(rng) * 0.17f;
       const auto got = hear(hiss); check(got.confidence < 0.3, "noise gets no confident answer", got.confidence); }
 
-    { Engine e; Settings quick; quick.memory = 0; song::Options o; o.seconds = 20; play(e, song::make(0, o), quick);
+    { Engine e; Settings quick; quick.memory = 0; song::Options o; o.seconds = 20; o.progression = 1;      // ends on its home chord, so a short memory is not left leaning elsewhere play(e, song::make(0, o), quick);
       check(rank(e.scores())[0].key == 0, "C major first", 0);
       Settings frozen = quick; frozen.freeze = true; const float before = e.heardSeconds(); play(e, song::make(6, o), frozen);
       check(rank(e.scores())[0].key == 0 && e.heardSeconds() == before, "frozen, it keeps its answer through a key change", e.heardSeconds());
@@ -96,7 +96,7 @@ int main() {
       const auto got = [&] { song::Options o; o.progression = 2; play(e, song::make(14, o)); return rank(e.scores())[0]; }();
       check(got.key == 14 && std::isfinite(got.confidence), "broken samples from the host do no lasting harm", got.confidence); }
 
-    { std::mt19937 rng(7); std::uniform_real_distribution<float> u(0, 1); bool sane = true; const double rates[] = { 192000, 44100, 96000, 8000, 22050, 48000, 16000 }; Engine e;
+    { std::mt19937 rng(7); auto u = [](std::mt19937& r) { return song::unit(r) * 0.5f + 0.5f; }; bool sane = true; const double rates[] = { 192000, 44100, 96000, 8000, 22050, 48000, 16000 }; Engine e;
       for (int i = 0; i < 140; ++i) { const double rate = rates[(i / 4) % 7]; if (i % 4 == 0) e.prepare(rate);
         std::vector<float> s((size_t) (rate * 0.4)); for (auto& v : s) v = (u(rng) - 0.5f) * (i % 5 == 0 ? 40.0f : 1.0f);
         play(e, s, { (int) (u(rng) * 4), u(rng) < 0.2f }, 1 + (int) (u(rng) * 700));

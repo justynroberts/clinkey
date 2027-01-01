@@ -14,6 +14,9 @@ constexpr int kProgressions = 3;
 constexpr Chord kMajor[kProgressions][4] = { { {0,0},{7,0},{9,1},{5,0} }, { {0,0},{5,0},{7,0},{0,0} }, { {2,1},{7,0},{0,0},{9,1} } };
 constexpr Chord kMinor[kProgressions][4] = { { {0,1},{8,0},{10,0},{0,1} }, { {0,1},{5,1},{7,1},{0,1} }, { {0,1},{5,1},{7,0},{0,1} } };
 
+// Evenly spread from -1 to 1, the same on every system.
+inline float unit(std::mt19937& r) { return (float) (r() >> 8) / 8388608.0f - 1.0f; }
+
 inline void addNote(std::vector<float>& out, double rate, double startSeconds, double lengthSeconds, double midi, float level) {
     const double hz = 440.0 * std::exp2((midi - 69.0) / 12.0); const auto first = (size_t) (startSeconds * rate), n = (size_t) (lengthSeconds * rate);
     for (size_t i = 0; i < n && first + i < out.size(); ++i) {
@@ -27,7 +30,9 @@ inline std::vector<float> make(int key, const Options& o = {}) {
     std::vector<float> out((size_t) (o.seconds * o.rate), 0.0f); std::mt19937 rng(o.seed + (unsigned) key * 31u);
     const bool minor = clinkey::isMinor(key); const double home = clinkey::tonic(key) + o.cents / 100.0;
     const int scaleMajor[7] = { 0, 2, 4, 5, 7, 9, 11 }, scaleMinor[7] = { 0, 2, 3, 5, 7, 8, 10 };
-    std::uniform_int_distribution<int> step(0, 6); std::normal_distribution<float> noise(0, 1);
+    // The standard library's distributions give different numbers on each system, which made a test pass on a Mac and fail on Windows.
+    // These two use the generator's own output, which is the same everywhere.
+    auto step = [](std::mt19937& r) { return (int) (r() % 7u); }; auto noise = [](std::mt19937& r) { return unit(r) * 1.7f; };
     for (int bar = 0; bar < (int) o.seconds; ++bar) {                            // one chord a second
         const Chord c = o.loop ? o.loop[bar % 4] : (minor ? kMinor : kMajor)[o.progression % kProgressions][bar % 4];
         addNote(out, o.rate, bar, 1.0, 36 + (c.root + clinkey::tonic(key)) % 12 + o.cents / 100.0, o.gain * 1.2f);
