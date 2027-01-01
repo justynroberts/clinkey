@@ -25,7 +25,7 @@ constexpr int kNumMemories = 4;
 constexpr float kMemorySeconds[kNumMemories] = { 8, 30, 120, 0 };
 constexpr const char* kMemoryNames[kNumMemories] = { "Quick (8 s)", "Steady (30 s)", "Patient (2 min)", "Whole song" };
 
-struct Settings { int memory = 1; bool freeze = false; };
+struct Settings { int memory = 2; bool freeze = false; };
 
 // ---- Keys, shared by the engine, the window and the tests ----
 inline bool isMinor(int key) { return key >= kNotes; }

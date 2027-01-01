@@ -36,6 +36,8 @@ private:
 
     enum class State { waiting, listening, answer };
     State state = State::waiting; int key = -1, ticks = 0; bool reduceMotion = false;
+    std::array<float, clinkey::kKeys> calm {};                   // each key's share, averaged over about three seconds
+    int challenger = -1, ahead = 0;                             // the key trying to take over, and for how many ticks it has led
     std::array<clinkey::Candidate, kOthers + 1> rows {};         // the answer, then the runners-up
     float relativeShare = 0;                                     // the confidence of the key with the same notes as the answer
     std::array<float, kOthers + 1> bars {}; std::array<float, clinkey::kNotes> notes {};

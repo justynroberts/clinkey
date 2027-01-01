@@ -12,7 +12,8 @@ Put it on a track or the master and play. After about two seconds of sound it na
   is A minor and the tune feels major, it is C major.
 - **Or it could be** lists the next five, with how each relates to the answer. The key with the same notes and the keys
   one step round the circle of fifths are the usual runners-up.
-- **Memory** is how far back it listens: Quick (8 s) follows key changes, Whole song never forgets.
+- **Memory** is how far back it listens: Quick (8 s) follows key changes, Patient (2 min) is the default, Whole song never
+  forgets. A shorter memory changes its mind more often.
 - **Freeze** keeps the answer while the music carries on. **Reset** forgets everything heard so far.
 
 It assumes concert pitch (A = 440 Hz) and copes with a quarter of a semitone either way.

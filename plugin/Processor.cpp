@@ -8,7 +8,7 @@ juce::AudioProcessorValueTreeState::ParameterLayout ClinkeyProcessor::layout() {
     using namespace juce;
     AudioProcessorValueTreeState::ParameterLayout out; StringArray memories;
     for (const auto* name : kMemoryNames) memories.add(name);
-    out.add(std::make_unique<AudioParameterChoice>(ParameterID { "memory", 1 }, "Memory", memories, 1));
+    out.add(std::make_unique<AudioParameterChoice>(ParameterID { "memory", 1 }, "Memory", memories, 2));
     out.add(std::make_unique<AudioParameterBool>(ParameterID { "freeze", 1 }, "Freeze", false));
     return out;
 }

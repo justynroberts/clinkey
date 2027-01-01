@@ -11,8 +11,9 @@
   both call it. It is a share among the keys, not a probability of being right.
 - Results leave the audio thread as single atomic values (`scores()`, `note()`, `heardSeconds()`, `sounding()`). Reset is a
   flag the audio thread acts on at its next block.
-- The window (`Content::refresh`) runs 30 times a second, holds its answer until another key leads by three points, and
-  repaints only when something it shows has changed.
+- The window (`Content::refresh`) runs 30 times a second. It shows each share averaged over about three seconds, and the
+  answer only gives way to a key that has led for three seconds running or leads by 20 points: on real music the raw shares
+  swing bar by bar (a song in A leans to E whenever the E chord plays). It repaints only when something shown has changed.
 - Keys are numbered 0 to 11 for C major up to B major and 12 to 23 for C minor up to B minor.
 - Parameter IDs (`memory`, `freeze`), the order of the Memory choices, `PLUGIN_CODE` (`Clky`), the maker code and the
   bundle ID never change.

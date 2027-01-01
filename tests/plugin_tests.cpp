@@ -54,6 +54,10 @@ int main(int argc, char** argv) {
     c.freeze.setToggleState(false, juce::sendNotificationSync); c.memory.setSelectedId(1, juce::sendNotificationSync);
     check(juce::roundToInt(p.value("memory")) == 0, "the Memory menu sets its parameter");
     play(p, songIn(0, 1, 24), false); c.refresh(true); check(c.shownKey() == 0, "unfrozen with a quick memory, it moves to the new key");
+    { ClinkeyProcessor calm; play(calm, songIn(0, 1)); std::unique_ptr<ClinkeyEditor> w(static_cast<ClinkeyEditor*>(calm.createEditor()));
+      calm.setValue("memory", 0); play(calm, songIn(6, 1, 24), false);                 // the engine now says F sharp major
+      w->content.refresh(); check(w->content.shownKey() == 0, "the window does not jump to a new leader at once");
+      for (int i = 0; i < 300; ++i) w->content.refresh(); check(w->content.shownKey() == 6, "but follows it within a few seconds"); }
     c.forget.onClick(); play(p, std::vector<float>(2048, 0.0f), false); c.refresh(true);
     check(c.shownKey() == -1 && c.resultText() == "Play something", "Reset clears the answer");
 

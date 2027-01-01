@@ -132,15 +132,27 @@ String Content::resultText() const {
 
 void Content::refresh(bool settle) {
     if (++ticks % 30 == 0) reduceMotion = systemReducesMotion();
-    const auto& e = proc.engine; const float heard = e.heardSeconds(); const auto ranked = clinkey::rank(e.scores());
+    const auto& e = proc.engine; const float heard = e.heardSeconds(); auto ranked = clinkey::rank(e.scores());
+    const bool fresh = state != State::answer;
     state = heard < 0.05f ? State::waiting : heard < 1.5f ? State::listening : State::answer;
     if (state == State::answer) {
-        // The answer only changes when another key leads it by three points, so two close keys do not flicker.
-        float held = -1; for (const auto& c : ranked) if (c.key == key) held = c.confidence;
-        if (key < 0 || ranked[0].confidence > held + 0.03f) key = ranked[0].key;
+        // Real music leans one way for a bar and another way for the next, so the raw shares swing by the second. What is shown
+        // is their average over about three seconds, and the answer only gives way to a key that has led it for three seconds
+        // running, or that leads it by 20 points.
+        const float follow = settle || fresh ? 1.0f : 1.0f - std::exp(-1.0f / (30.0f * 3.0f));
+        for (const auto& c : ranked) calm[(size_t) c.key] += (c.confidence - calm[(size_t) c.key]) * follow;
+        for (int k = 0; k < clinkey::kKeys; ++k) ranked[(size_t) k] = { k, calm[(size_t) k] };
+        std::stable_sort(ranked.begin(), ranked.end(), [](const clinkey::Candidate& x, const clinkey::Candidate& y) { return x.confidence > y.confidence; });
+        const int leader = ranked[0].key;
+        if (key < 0 || settle) key = leader;
+        else if (leader == key) { challenger = -1; ahead = 0; }
+        else {
+            if (leader != challenger) { challenger = leader; ahead = 0; }
+            if (++ahead >= 90 || calm[(size_t) leader] > calm[(size_t) key] + 0.2f) { key = leader; challenger = -1; ahead = 0; }
+        }
         size_t n = 1; for (const auto& c : ranked) { if (c.key == key) rows[0] = c; else if (n < rows.size()) rows[n++] = c; }
-        for (const auto& c : ranked) if (c.key == clinkey::relativeKey(key)) relativeShare = c.confidence;
-    } else { key = -1; rows = {}; relativeShare = 0; }
+        relativeShare = calm[(size_t) clinkey::relativeKey(key)];
+    } else { key = -1; rows = {}; relativeShare = 0; challenger = -1; ahead = 0; }
 
     const bool jump = settle || reduceMotion; const float ease = jump ? 1.0f : 0.3f;
     const Colour target = key < 0 ? kRaised : clinkey::isMinor(key) ? deep(key) : bright(key);
