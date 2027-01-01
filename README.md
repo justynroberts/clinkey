@@ -1,0 +1,33 @@
+# Clinkey
+
+Names the musical key of whatever is playing through it, in very large letters, with the runners-up and how sure it is
+of each. An effect plug-in (VST3, Audio Unit, standalone) that leaves the sound untouched. By Fintonlabs.
+
+## Using it
+
+Put it on a track or the master and play. After about two seconds of sound it names a key.
+
+- **The percentage** is that key's share of the confidence among all 24 keys. It is not a probability of being right.
+- **Relative major / minor** is always shown under the answer: the key with the same notes, and its share. If the answer
+  is A minor and the tune feels major, it is C major.
+- **Or it could be** lists the next five, with how each relates to the answer. The key with the same notes and the keys
+  one step round the circle of fifths are the usual runners-up.
+- **Memory** is how far back it listens: Quick (8 s) follows key changes, Whole song never forgets.
+- **Freeze** keeps the answer while the music carries on. **Reset** forgets everything heard so far.
+
+It assumes concert pitch (A = 440 Hz) and copes with a quarter of a semitone either way.
+
+## Build and test
+
+```sh
+cmake -B build                       # fetches JUCE 8.0.9, or pass -DCLINKEY_JUCE_PATH=<checkout>
+cmake --build build -j6
+ctest --test-dir build --output-on-failure
+```
+
+Add `-DCLINKEY_INSTALL=ON` to copy the plug-ins to `~/Library/Audio/Plug-Ins` after each build.
+
+## Licence
+
+MIT. Built with [JUCE](https://juce.com), which has its own licence. The typeface is Kanit, under the SIL Open Font
+Licence (`assets/OFL-Kanit.txt`).
