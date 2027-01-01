@@ -3,6 +3,7 @@
 #include "Engine.h"
 #include "Song.h"
 #include <chrono>
+#include <cmath>
 #include <cstdio>
 #include <limits>
 #include <string>
@@ -48,6 +49,28 @@ int main() {
         check(got.key == 18, ("F# minor is heard at " + std::to_string((int) rate) + " Hz").c_str(), got.confidence); }
     for (double cents : { -25.0, 25.0 }) { song::Options o; o.cents = cents; check(hear(song::make(3, o)).key == 3, "a song a quarter of a semitone out of tune is still named", cents); }
     { song::Options o; o.gain = 0.004f; check(hear(song::make(10, o)).key == 10, "a very quiet song is still named", 0); }
+
+    // The same four chords in two orders, played as a host would loop them: only where the loop starts tells the keys apart.
+    { const song::Chord fromMinor[4] = { {0,1},{8,0},{3,0},{10,0} }, fromMajor[4] = { {9,1},{5,0},{0,0},{7,0} }, majorFirst[4] = { {0,0},{7,0},{9,1},{5,0} }; int minors = 0, majors = 0, stopped = 0;
+      auto loop = [](int key, const song::Chord* chords, bool playing) { song::Options o; o.loop = chords; o.seconds = 32; const auto s = song::make(key, o); Engine e; Transport t; t.playing = playing; t.bpm = 240;
+          for (size_t d = 0; d < s.size(); d += 256) { t.beat = (double) d / 48000.0 * 4 + 64; e.process(s.data() + d, s.data() + d, (int) std::min<size_t>(256, s.size() - d), {}, t); }   // a bar a second, starting at bar 17
+          return rank(e.scores())[0].key; };
+      for (int t = 0; t < kNotes; ++t) { minors += loop(kNotes + t, fromMinor, true) == kNotes + t; majors += loop(t, majorFirst, true) == t; stopped += loop(t, fromMajor, false) == t; }
+      check(minors == kNotes, "a loop that starts on its minor chord is named minor in every key", minors);
+      check(majors == kNotes, "and the same chords starting on the major one are named major", majors);
+      check(stopped == kNotes, "with no host playing, the order is ignored and the note count decides", stopped); }
+    // Playback started half way through a four-bar loop, so the first bar heard is not the loop's first. When the loop comes round,
+    // or the host says where its loop brace starts, the right bar is found.
+    { const song::Chord heard[4] = { {3,0},{10,0},{0,1},{8,0} }; int wrapped = 0, braced = 0, neither = 0;      // III VII i VI: the loop is i VI III VII
+      auto loop = [&](int key, int mode) { song::Options o; o.loop = heard; o.seconds = 32; const auto s = song::make(key, o); Engine e; Transport t; t.playing = true; t.bpm = 240;
+          for (size_t d = 0; d < s.size(); d += 256) { const double bars = (double) d / 48000.0;
+              t.beat = mode == 0 ? (72 + bars) * 4 : (8 + std::fmod(bars + 2, 4.0)) * 4; t.looping = mode == 2; t.loopStart = 32;
+              e.process(s.data() + d, s.data() + d, (int) std::min<size_t>(256, s.size() - d), {}, t); }
+          return rank(e.scores())[0].key; };
+      for (int t = 0; t < kNotes; ++t) { neither += loop(kNotes + t, 0) == kNotes + t; wrapped += loop(kNotes + t, 1) == kNotes + t; braced += loop(kNotes + t, 2) == kNotes + t; }
+      check(wrapped == kNotes, "a loop joined half way through is named right once it has come round", wrapped);
+      check(braced == kNotes, "and at once when the host says where its loop starts", braced);
+      std::printf("      (with neither clue, %d of 12 are right)\n", neither); }
 
     { Engine a, b; const auto s = song::make(7); play(a, s, {}, 64); play(b, s, {}, 480); double d = 0; const auto x = a.scores(), y = b.scores();
       for (size_t k = 0; k < kKeys; ++k) d = std::max(d, (double) std::abs(x[k] - y[k]));

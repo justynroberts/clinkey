@@ -26,6 +26,9 @@ constexpr float kMemorySeconds[kNumMemories] = { 8, 30, 120, 0 };
 constexpr const char* kMemoryNames[kNumMemories] = { "Quick (8 s)", "Steady (30 s)", "Patient (2 min)", "Whole song" };
 
 struct Settings { int memory = 2; bool freeze = false; };
+// Where the host's song is. beat counts quarter notes from the start of the song; it is only used while playing.
+// looping and loopStart are the host's own loop (its loop brace), when it has one on.
+struct Transport { bool playing = false; double beat = 0, bpm = 120, quartersPerBar = 4; bool looping = false; double loopStart = 0; };
 
 // ---- Keys, shared by the engine, the window and the tests ----
 inline bool isMinor(int key) { return key >= kNotes; }
@@ -101,8 +104,18 @@ public:
     // Safe from any thread: the audio thread forgets everything at its next block.
     void requestForget() { forgetAsked.store(true); }
 
-    void process(const float* left, const float* right, int count, const Settings& s) {
+    void process(const float* left, const float* right, int count, const Settings& s, const Transport& t = {}) {
         if (forgetAsked.exchange(false)) forget();
+        const double beatStep = t.bpm / 60.0 / rate;
+        // Where the loop starts, when the host gives it away: its loop brace if that is on, or the place the song position lands
+        // when it jumps (a loop coming round, or the user moving the playhead). Nothing heard is thrown away; only the bar
+        // that counts as first moves.
+        if (t.playing && t.quartersPerBar > 0) {
+            if (t.looping && t.beat >= t.loopStart) { anchorBar = std::round(t.loopStart / t.quartersPerBar); anchored = true; }
+            else if (wasPlaying && std::abs(t.beat - nextBeat) > 0.25) { anchorBar = std::round(t.beat / t.quartersPerBar); anchored = true; }
+            nextBeat = t.beat + count * beatStep;
+        }
+        wasPlaying = t.playing;
         for (int i = 0; i < count; ++i) {
             float x = 0.5f * (left[i] + right[i]);
             if (!std::isfinite(x)) x = 0;                                       // one bad sample must not poison the filters for ever
@@ -111,7 +124,7 @@ public:
             phase = 0;
             ring[(size_t) pos] = ring[(size_t) (pos + kRing)] = x; pos = (pos + 1) & (kRing - 1);
             energy += x * x;
-            if (++sinceHop >= hop) { analyse(s); sinceHop = 0; energy = 0; }
+            if (++sinceHop >= hop) { analyse(s, t, t.beat + i * beatStep); sinceHop = 0; energy = 0; }
         }
     }
 
@@ -134,7 +147,7 @@ private:
     };
 
     void forget() {
-        total = {}; heardNow = 0; heard.store(0); loud.store(false);
+        total = {}; heardNow = 0; anchored = false; wasPlaying = false; quiet = 0; heard.store(0); loud.store(false);
         for (auto& v : score) v.store(0); for (auto& v : live) v.store(0);
         count.fetch_add(1);
     }
@@ -152,7 +165,7 @@ private:
         }
     }
 
-    void analyse(const Settings& s) {
+    void analyse(const Settings& s, const Transport& t, double beat) {
         const bool isLoud = std::sqrt(energy / (float) hop) > 0.001f;            // about -60 dB: below that it is not music
         std::array<float, kNotes> frame {};
         if (isLoud) {
@@ -180,13 +193,28 @@ private:
             for (float v : frame) top = std::max(top, v);
             if (top > 0) for (float& v : frame) v /= top;
         }
+        // Where a phrase starts is counted from the first sound after Reset, after the host starts, or after a second of silence.
+        if (!t.playing) anchored = false;
+        if (isLoud) quiet = 0; else if (++quiet > 8) anchored = false;
         loud.store(isLoud, std::memory_order_relaxed);
         for (size_t n = 0; n < kNotes; ++n) live[n].store(frame[n], std::memory_order_relaxed);
         if (isLoud && !s.freeze) {
             const float seconds = (float) (hop / thinRate), memory = kMemorySeconds[std::clamp(s.memory, 0, kNumMemories - 1)];
             const float keep = memory > 0 ? std::exp(-seconds / memory) : 1.0f;
             float mean = 0, power = 0;
-            for (size_t n = 0; n < kNotes; ++n) { total[n] = total[n] * keep + frame[n]; mean += total[n] / kNotes; }
+            // The same chords in another order are another key (E minor, C, G, D against G, D, E minor, C), and a sequence that
+            // borrows chords from outside its scale has no key at all by note count. What settles both is where the loop starts:
+            // its home chord is nearly always its first. So the first bar counts for much more. While the host plays, that is the
+            // first bar of every eight, and the fifth a little, counted from the host's loop start when it shows one (see process) and
+            // otherwise from where the sound began. With no host playing, nothing is weighted.
+            float weight = 1;
+            if (t.playing && t.quartersPerBar > 0) {
+                const double bar = (beat - 0.15 * t.bpm / 60.0) / t.quartersPerBar;                 // what is measured was played a moment ago
+                if (!anchored) { anchorBar = std::round(bar); anchored = true; }
+                const long phrase = ((long) std::floor(bar - anchorBar + 0.02) % 8 + 8) % 8;
+                weight = phrase == 0 ? kFirstBar : phrase == 4 ? kFifthBar : 1.0f;
+            }
+            for (size_t n = 0; n < kNotes; ++n) { total[n] = total[n] * keep + frame[n] * weight; mean += total[n] / kNotes; }
             for (float v : total) power += (v - mean) * (v - mean);
             // Noise spreads evenly over all twelve notes, and the small bumps left in it would still correlate with something.
             // So a score also needs the notes to be uneven: fully trusted once their spread reaches kUneven of their average.
@@ -203,7 +231,8 @@ private:
     }
 
     static constexpr int kRing = 8192;
-    static constexpr float kOvertone = 0.33f, kUneven = 0.3f;
+    static constexpr float kOvertone = 0.33f, kUneven = 0.3f, kFirstBar = 8.0f, kFifthBar = 3.0f;   // the last two were set on labelled clips: see tools/score-midi.cpp
+    double anchorBar = 0, nextBeat = 0; bool anchored = false, wasPlaying = false; int quiet = 0;
     double rate = 48000, thinRate = 12000; int thin = 4, hop = 1500, pos = 0, phase = 0, sinceHop = 0; float energy = 0, heardNow = 0;
     std::array<LowPass, 2> low {};
     std::vector<float> ring, re, im; std::array<int, kBins> length {}; std::array<size_t, kBins> offset {};

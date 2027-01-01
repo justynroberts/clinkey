@@ -7,8 +7,8 @@
 
 namespace song {
 
-struct Options { double rate = 48000, seconds = 16, cents = 0; int progression = 0; unsigned seed = 1; float gain = 0.2f; bool drums = true; };
 struct Chord { int root; bool minor; };
+struct Options { double rate = 48000, seconds = 16, cents = 0; int progression = 0; unsigned seed = 1; float gain = 0.2f; bool drums = true; const Chord* loop = nullptr; };   // loop: four chords of its own, one a bar
 constexpr int kProgressions = 3;
 // Major: I V vi IV, I IV V I, ii V I vi.  Minor: i VI VII i, i iv v i, i iv V i.
 constexpr Chord kMajor[kProgressions][4] = { { {0,0},{7,0},{9,1},{5,0} }, { {0,0},{5,0},{7,0},{0,0} }, { {2,1},{7,0},{0,0},{9,1} } };
@@ -29,7 +29,7 @@ inline std::vector<float> make(int key, const Options& o = {}) {
     const int scaleMajor[7] = { 0, 2, 4, 5, 7, 9, 11 }, scaleMinor[7] = { 0, 2, 3, 5, 7, 8, 10 };
     std::uniform_int_distribution<int> step(0, 6); std::normal_distribution<float> noise(0, 1);
     for (int bar = 0; bar < (int) o.seconds; ++bar) {                            // one chord a second
-        const Chord c = (minor ? kMinor : kMajor)[o.progression % kProgressions][bar % 4];
+        const Chord c = o.loop ? o.loop[bar % 4] : (minor ? kMinor : kMajor)[o.progression % kProgressions][bar % 4];
         addNote(out, o.rate, bar, 1.0, 36 + (c.root + clinkey::tonic(key)) % 12 + o.cents / 100.0, o.gain * 1.2f);
         for (int third : { 0, c.minor ? 3 : 4, 7 }) addNote(out, o.rate, bar, 1.0, 60 + home + c.root + third - (c.root + third > 9 ? 12 : 0), o.gain * 0.6f);
         for (int eighth = 0; eighth < 4; ++eighth) addNote(out, o.rate, bar + eighth * 0.25, 0.25, 72 + home + (minor ? scaleMinor : scaleMajor)[step(rng)], o.gain * 0.7f);

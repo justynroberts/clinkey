@@ -29,7 +29,16 @@ void ClinkeyProcessor::processBlock(juce::AudioBuffer<float>& buffer, juce::Midi
     const int total = buffer.getNumSamples(), channels = juce::jmin(buffer.getNumChannels(), getTotalNumInputChannels());
     if (channels < 1 || total == 0) return;
     const Settings s { juce::roundToInt(memory->load()), freeze->load() > 0.5f };
-    engine.process(buffer.getReadPointer(0), buffer.getReadPointer(channels > 1 ? 1 : 0), total, s);
+    // Where the song is, so the engine can tell which bar a loop starts on. A loop wrapping round or a jump is just a new position.
+    Transport t;
+    if (auto* head = getPlayHead())
+        if (auto p = head->getPosition()) {
+            if (auto bpm = p->getBpm(); bpm && *bpm > 0) t.bpm = *bpm;
+            if (auto sig = p->getTimeSignature(); sig && sig->denominator > 0 && sig->numerator > 0) t.quartersPerBar = 4.0 * sig->numerator / sig->denominator;
+            if (auto ppq = p->getPpqPosition(); ppq && p->getIsPlaying()) { t.beat = *ppq; t.playing = true; }
+            if (auto loop = p->getLoopPoints(); loop && p->getIsLooping() && loop->ppqEnd > loop->ppqStart) { t.looping = true; t.loopStart = loop->ppqStart; }
+        }
+    engine.process(buffer.getReadPointer(0), buffer.getReadPointer(channels > 1 ? 1 : 0), total, s, t);
 }
 
 void ClinkeyProcessor::setValue(const juce::String& id, float plain) {

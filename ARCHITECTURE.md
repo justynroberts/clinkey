@@ -7,6 +7,12 @@
   subtracted; only notes louder than both neighbours count; they fold into twelve pitch classes, added to a total that
   fades at the Memory setting. The total is correlated with the Krumhansl-Kessler major and minor shapes for all 24 keys.
   A total that is too even (noise) scales every score down.
+- While the host plays, the first bar of every eight (counted from the first sound after Reset, after the host starts or
+  after a second of silence) is weighted 8 times and the fifth 3 times. Note counts alone cannot tell a key from the key
+  with the same notes, and sequences with borrowed chords have no key by note count: the loop's first chord settles both.
+  The count restarts from the host's loop brace when it is on, and from wherever the song position lands after a jump.
+  `kFirstBar` and `kFifthBar` were set with `tools/score-midi.cpp` on key-labelled chord clips (85 clips: 30 right
+  unweighted, 66 weighted; the packs are not in this repository).
 - `clinkey::rank()` turns the 24 scores into shares of confidence (a softmax, adding up to 1). The window and the tests
   both call it. It is a share among the keys, not a probability of being right.
 - Results leave the audio thread as single atomic values (`scores()`, `note()`, `heardSeconds()`, `sounding()`). Reset is a

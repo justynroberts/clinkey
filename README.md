@@ -16,6 +16,15 @@ Put it on a track or the master and play. After about two seconds of sound it na
   forgets. A shorter memory changes its mind more often.
 - **Freeze** keeps the answer while the music carries on. **Reset** forgets everything heard so far.
 
+**Loops.** While the host plays, the first bar of every eight counts for much more than the rest, counted from where the
+sound began. A loop's home chord is nearly always the one it starts on, and the same chords in another order are another
+key (E minor, C, G, D against G, D, E minor, C).
+
+It finds the loop's start by itself when the host gives it away: from the loop brace when that is on, and from wherever
+the song position lands when it jumps back. Nothing heard is thrown away when that happens; only the bar that counts as
+first moves. Hosts do not tell a plug-in about a Session clip's own loop, though, so for a clip launched while the song is
+already running, press Reset just before the clip comes round, or stop and launch it from a standstill.
+
 It assumes concert pitch (A = 440 Hz) and copes with a quarter of a semitone either way.
 
 ## Build and test
