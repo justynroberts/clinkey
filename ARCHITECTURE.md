@@ -13,6 +13,8 @@
   The count restarts from the host's loop brace when it is on, and from wherever the song position lands after a jump.
   `kFirstBar` and `kFifthBar` were set with `tools/score-midi.cpp` on key-labelled chord clips (85 clips: 30 right
   unweighted, 66 weighted; the packs are not in this repository).
+- The measuring is the only heavy work. It is split into twelve lots of equal cost, done twelve thinned samples apart, so no
+  single block carries it (2% of a 64-sample block, from 26% when it was done at once).
 - `clinkey::rank()` turns the 24 scores into shares of confidence (a softmax, adding up to 1). The window and the tests
   both call it. It is a share among the keys, not a probability of being right.
 - Results leave the audio thread as single atomic values (`scores()`, `note()`, `heardSeconds()`, `sounding()`). Reset is a

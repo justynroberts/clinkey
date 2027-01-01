@@ -3,6 +3,12 @@
 Names the musical key of whatever is playing through it, in very large letters, with the runners-up and how sure it is
 of each. An effect plug-in (VST3, Audio Unit, standalone) that leaves the sound untouched. By Fintonlabs.
 
+## Get it
+
+The [Audio by Fintonlabs](https://github.com/justynroberts/audio-by-fintonlabs) app installs it on Mac and Windows and keeps
+it up to date. There is also a [disk image for Mac](https://github.com/justynroberts/clinkey/releases/latest) and a
+[zip for Windows](https://github.com/justynroberts/audio-by-fintonlabs/releases/latest/download/Clinkey-Windows.zip).
+
 ## Using it
 
 Put it on a track or the master and play. After about two seconds of sound it names a key.

@@ -82,13 +82,17 @@ public:
         hop = std::max(1, (int) std::lround(thinRate / 8.0));
         const double cut = std::min(0.23 * thinRate, 0.45 * rate);
         low[0].set(cut, rate, 0.5412); low[1].set(cut, rate, 1.3066);
-        size_t total = 0;
+        size_t taps = 0;
         for (int b = 0; b < kBins; ++b) {
             const double hz = 440.0 * std::exp2((kLowNote + b - 69) / 12.0);
             const int n = hz < 0.45 * thinRate ? std::min(kRing, (int) std::lround(34.0 * thinRate / hz)) : 0;
-            length[(size_t) b] = n; offset[(size_t) b] = total; total += (size_t) n;
+            length[(size_t) b] = n; offset[(size_t) b] = taps; taps += (size_t) n;
         }
-        re.assign(total, 0); im.assign(total, 0); ring.assign((size_t) kRing * 2, 0);
+        re.assign(taps, 0); im.assign(taps, 0); ring.assign((size_t) kRing * 2, 0);
+        // The notes in kGroups lots of about equal work: the low ones are measured over far more samples than the high ones.
+        { size_t done = 0, g = 1; groupStart[0] = 0;
+          for (size_t b = 0; b < kBins && g < kGroups; ++b) { done += (size_t) length[b]; while (g < kGroups && done * kGroups >= taps * g) groupStart[g++] = b + 1; }
+          while (g <= kGroups) groupStart[g++] = kBins; groupStart[kGroups] = kBins; }
         for (int b = 0; b < kBins; ++b) {
             const double hz = 440.0 * std::exp2((kLowNote + b - 69) / 12.0); const int n = length[(size_t) b]; double sum = 0;
             for (int i = 0; i < n; ++i) sum += 0.5 - 0.5 * std::cos(6.283185307179586 * (i + 0.5) / n);
@@ -99,7 +103,7 @@ public:
         }
         reset();
     }
-    void reset() { for (auto& f : low) f.clear(); std::fill(ring.begin(), ring.end(), 0.0f); pos = 0; phase = 0; sinceHop = 0; energy = 0; forget(); }
+    void reset() { for (auto& f : low) f.clear(); std::fill(ring.begin(), ring.end(), 0.0f); pos = 0; phase = 0; sinceHop = 0; energy = 0; group = -1; wait = 0; mag = {}; forget(); }
 
     // Safe from any thread: the audio thread forgets everything at its next block.
     void requestForget() { forgetAsked.store(true); }
@@ -124,7 +128,17 @@ public:
             phase = 0;
             ring[(size_t) pos] = ring[(size_t) (pos + kRing)] = x; pos = (pos + 1) & (kRing - 1);
             energy += x * x;
-            if (++sinceHop >= hop) { analyse(s, t, t.beat + i * beatStep); sinceHop = 0; energy = 0; }
+            // Eight times a second the notes are measured. That is the only heavy work here, so it is done a few notes at a time over
+            // the next 140 or so samples, not all in one block: a host running small blocks never sees it as a spike.
+            if (++sinceHop >= hop) {
+                frameLoud = std::sqrt(energy / (float) hop) > 0.001f;           // about -60 dB: below that it is not music
+                sinceHop = 0; energy = 0;
+                if (frameLoud) { group = 0; wait = 0; } else finish(s, t, t.beat + i * beatStep);
+            }
+            if (group >= 0 && --wait <= 0) {
+                measure(groupStart[(size_t) group], groupStart[(size_t) group + 1]);
+                if (++group == kGroups) { group = -1; finish(s, t, t.beat + i * beatStep); } else wait = 12;
+            }
         }
     }
 
@@ -133,7 +147,7 @@ public:
     float note(int n) const { return live[(size_t) n].load(std::memory_order_relaxed); }  // 0 to 1, how strongly each note sounds right now
     float heardSeconds() const { return heard.load(std::memory_order_relaxed); }           // of sound, since it last forgot
     bool sounding() const { return loud.load(std::memory_order_relaxed); }
-    uint32_t updates() const { return count.load(std::memory_order_relaxed); }             // goes up with every measurement
+    uint32_t updates() const { return measured.load(std::memory_order_relaxed); }             // goes up with every measurement
 
 private:
     struct LowPass {
@@ -149,7 +163,7 @@ private:
     void forget() {
         total = {}; heardNow = 0; anchored = false; wasPlaying = false; quiet = 0; heard.store(0); loud.store(false);
         for (auto& v : score) v.store(0); for (auto& v : live) v.store(0);
-        count.fetch_add(1);
+        measured.fetch_add(1);
     }
 
     // The expected weight of each scale step in a major and a minor key (Krumhansl and Kessler's listener ratings),
@@ -165,19 +179,21 @@ private:
         }
     }
 
-    void analyse(const Settings& s, const Transport& t, double beat) {
-        const bool isLoud = std::sqrt(energy / (float) hop) > 0.001f;            // about -60 dB: below that it is not music
+    void measure(size_t from, size_t to) {
+        const float* end = ring.data() + pos + kRing;                            // the ring is written twice, so the newest samples are always in one piece
+        for (size_t b = from; b < to; ++b) {
+            const int n = length[b]; const float *x = end - n, *kr = re.data() + offset[b], *ki = im.data() + offset[b];
+            float r0 = 0, r1 = 0, i0 = 0, i1 = 0; int i = 0;
+            for (; i + 1 < n; i += 2) { r0 += x[i] * kr[i]; i0 += x[i] * ki[i]; r1 += x[i + 1] * kr[i + 1]; i1 += x[i + 1] * ki[i + 1]; }
+            for (; i < n; ++i) { r0 += x[i] * kr[i]; i0 += x[i] * ki[i]; }
+            mag[b] = std::sqrt((r0 + r1) * (r0 + r1) + (i0 + i1) * (i0 + i1));
+        }
+    }
+
+    void finish(const Settings& s, const Transport& t, double beat) {
+        const bool isLoud = frameLoud;
         std::array<float, kNotes> frame {};
         if (isLoud) {
-            const float* end = ring.data() + pos + kRing;                        // the ring is written twice, so the newest samples are always in one piece
-            std::array<float, kBins> mag {};
-            for (size_t b = 0; b < kBins; ++b) {
-                const int n = length[b]; const float *x = end - n, *kr = re.data() + offset[b], *ki = im.data() + offset[b];
-                float r0 = 0, r1 = 0, i0 = 0, i1 = 0; int i = 0;
-                for (; i + 1 < n; i += 2) { r0 += x[i] * kr[i]; i0 += x[i] * ki[i]; r1 += x[i + 1] * kr[i + 1]; i1 += x[i + 1] * ki[i + 1]; }
-                for (; i < n; ++i) { r0 += x[i] * kr[i]; i0 += x[i] * ki[i]; }
-                mag[b] = std::sqrt((r0 + r1) * (r0 + r1) + (i0 + i1) * (i0 + i1));
-            }
             // A played note also rings a fifth and a third higher up (its 3rd, 5th and 6th overtones), which drags the answer towards
             // the key a fifth away. Working upwards, take an estimate of those away from the notes they land on.
             for (size_t b = 0; b < kBins; ++b) {
@@ -227,18 +243,20 @@ private:
             }
             heardNow = std::min(heardNow + seconds, 1.0e6f); heard.store(heardNow, std::memory_order_relaxed);
         }
-        count.fetch_add(1, std::memory_order_relaxed);
+        measured.fetch_add(1, std::memory_order_relaxed);
     }
 
     static constexpr int kRing = 8192;
     static constexpr float kOvertone = 0.33f, kUneven = 0.3f, kFirstBar = 8.0f, kFifthBar = 3.0f;   // the last two were set on labelled clips: see tools/score-midi.cpp
+    static constexpr int kGroups = 12;
+    std::array<float, kBins> mag {}; std::array<size_t, kGroups + 1> groupStart {}; int group = -1, wait = 0; bool frameLoud = false;
     double anchorBar = 0, nextBeat = 0; bool anchored = false, wasPlaying = false; int quiet = 0;
     double rate = 48000, thinRate = 12000; int thin = 4, hop = 1500, pos = 0, phase = 0, sinceHop = 0; float energy = 0, heardNow = 0;
     std::array<LowPass, 2> low {};
     std::vector<float> ring, re, im; std::array<int, kBins> length {}; std::array<size_t, kBins> offset {};
     std::array<std::array<float, kNotes>, 2> shape {}; std::array<float, kNotes> total {};
     std::array<std::atomic<float>, kKeys> score {}; std::array<std::atomic<float>, kNotes> live {};
-    std::atomic<float> heard { 0 }; std::atomic<bool> loud { false }, forgetAsked { false }; std::atomic<uint32_t> count { 0 };
+    std::atomic<float> heard { 0 }; std::atomic<bool> loud { false }, forgetAsked { false }; std::atomic<uint32_t> measured { 0 };
 };
 
 } // namespace clinkey
